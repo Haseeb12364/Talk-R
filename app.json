@@ -28,9 +28,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#301249",
-          "image": "./assets/images/talk-r-splash-logo.png",
-          "imageWidth": 300
+          "backgroundColor": "#301249"
         }
       ],
       "expo-secure-store",
