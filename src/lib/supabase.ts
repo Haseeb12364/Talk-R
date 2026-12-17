@@ -34,10 +34,20 @@ const secureStorage = {
   removeItem: (key: string) => SecureStore.deleteItemAsync(key),
 };
 
+const webStorage = {
+  getItem: async (key: string) => typeof window === 'undefined' ? null : AsyncStorage.getItem(key),
+  setItem: async (key: string, value: string) => {
+    if (typeof window !== 'undefined') await AsyncStorage.setItem(key, value);
+  },
+  removeItem: async (key: string) => {
+    if (typeof window !== 'undefined') await AsyncStorage.removeItem(key);
+  },
+};
+
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl!, supabaseKey!, {
     auth: {
-      storage: Platform.OS === 'web' ? AsyncStorage : secureStorage,
+      storage: Platform.OS === 'web' ? webStorage : secureStorage,
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: false,

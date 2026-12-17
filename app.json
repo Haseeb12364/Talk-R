@@ -28,7 +28,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#301249"
+          "backgroundColor": "#FFFFFF"
         }
       ],
       "expo-secure-store",

@@ -23,6 +23,6 @@ export default function HomeRoute() {
 }
 
 const styles = StyleSheet.create({
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryDark },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
   splashAnimation: { width: 240, height: 240 },
 });

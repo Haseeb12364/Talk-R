@@ -73,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signInWithGoogle = useCallback(async () => {
     const client = requireSupabase();
 
-    const redirectTo = makeRedirectUri({ scheme: 'talkr', path: 'auth/callback', isTripleSlashed: true });
+    const redirectTo = makeRedirectUri({ scheme: 'talkr', path: 'auth/callback' });
     const { data, error } = await client.auth.signInWithOAuth({
       provider: 'google',
       options: {
