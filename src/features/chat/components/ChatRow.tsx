@@ -31,9 +31,9 @@ export function ChatRow({ conversation, onPress }: ChatRowProps) {
 const styles = StyleSheet.create({
   row: { height: 78, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
   pressed: { opacity: 0.7 },
-  copy: { flex: 1, height: '100%', marginLeft: 14, justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: colors.border },
+  copy: { flex: 1, height: '100%', marginLeft: 14, justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: colors.glassBorder },
   titleLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
-  name: { flex: 1, color: colors.textName, fontSize: 14, fontWeight: '600', letterSpacing: -0.15 },
-  time: { color: colors.textMuted, fontSize: 10, marginLeft: 8 },
-  preview: { color: colors.textPreview, fontSize: 11.5, letterSpacing: 0.05 },
+  name: { flex: 1, color: colors.white, fontSize: 14, fontWeight: '600', letterSpacing: -0.15 },
+  time: { color: colors.textOnBrand, fontSize: 10, marginLeft: 8 },
+  preview: { color: colors.textFaint, fontSize: 11.5, letterSpacing: 0.05 },
 });

@@ -1,2 +1,5 @@
 [functions.invite-workspace-member]
 verify_jwt = true
+
+[functions.invite-person]
+verify_jwt = true

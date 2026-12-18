@@ -11,10 +11,10 @@ export default function HomeRoute() {
     return (
       <View style={styles.loading}>
         <Image
-          source={require('../../assets/images/gif.gif')}
-          style={styles.splashAnimation}
+          source={require('../../assets/images/talk-r-splash-theme.png')}
+          style={styles.splashLogo}
           contentFit="contain"
-          accessibilityLabel="Talk R loading animation"
+          accessibilityLabel="Talk R"
         />
       </View>
     );
@@ -23,6 +23,6 @@ export default function HomeRoute() {
 }
 
 const styles = StyleSheet.create({
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white },
-  splashAnimation: { width: 240, height: 240 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryDark },
+  splashLogo: { width: 260, height: 113 },
 });

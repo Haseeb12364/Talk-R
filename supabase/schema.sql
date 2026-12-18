@@ -51,6 +51,19 @@ create table if not exists public.workspace_invites (
   accepted_at timestamptz
 );
 
+create table if not exists public.chat_invites (
+  id uuid primary key default gen_random_uuid(),
+  invited_by uuid not null references auth.users(id) on delete cascade,
+  email text not null,
+  token_hash text not null unique,
+  status text not null default 'pending' check (status in ('pending', 'accepted')),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default now() + interval '7 days',
+  accepted_at timestamptz,
+  accepted_by uuid references auth.users(id) on delete set null,
+  conversation_id uuid references public.conversations(id) on delete set null
+);
+
 create table if not exists public.messages (
   id uuid primary key default gen_random_uuid(),
   conversation_id uuid not null references public.conversations(id) on delete cascade,
@@ -64,6 +77,8 @@ create index if not exists messages_conversation_created_idx on public.messages(
 create index if not exists workspace_members_user_idx on public.workspace_members(user_id, workspace_id);
 create unique index if not exists workspace_invites_pending_email_idx
   on public.workspace_invites (workspace_id, lower(email)) where status = 'pending';
+create unique index if not exists chat_invites_pending_email_idx
+  on public.chat_invites (invited_by, lower(email)) where status = 'pending';
 
 create or replace function public.create_profile_for_auth_user()
 returns trigger
@@ -371,6 +386,97 @@ begin
 end;
 $$;
 
+create or replace function public.create_chat_invite(invite_email text)
+returns table (invite_id uuid, invite_token text, inviter_name text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  current_user_id uuid := auth.uid();
+  clean_email text := lower(trim(coalesce(invite_email, '')));
+  raw_token text := encode(extensions.gen_random_bytes(32), 'hex');
+  new_invite_id uuid;
+  current_inviter_name text;
+begin
+  if current_user_id is null then
+    raise exception 'You must sign in first.' using errcode = '28000';
+  end if;
+  if clean_email !~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$' then
+    raise exception 'Enter a valid email address.' using errcode = '22023';
+  end if;
+  if clean_email = lower(coalesce(auth.jwt() ->> 'email', '')) then
+    raise exception 'That is your own email address.' using errcode = '22023';
+  end if;
+
+  insert into public.chat_invites (invited_by, email, token_hash, status, created_at, expires_at)
+    values (current_user_id, clean_email, encode(extensions.digest(raw_token, 'sha256'), 'hex'), 'pending', now(), now() + interval '7 days')
+    on conflict (invited_by, (lower(email))) where status = 'pending'
+    do update set
+      token_hash = excluded.token_hash,
+      created_at = now(),
+      expires_at = now() + interval '7 days'
+    returning id into new_invite_id;
+
+  select p.display_name into current_inviter_name
+  from public.profiles p
+  where p.user_id = current_user_id;
+
+  return query select new_invite_id, raw_token, coalesce(current_inviter_name, 'A Talk R user');
+end;
+$$;
+
+create or replace function public.accept_chat_invite(invite_token text)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  current_user_id uuid := auth.uid();
+  current_email text := lower(coalesce(auth.jwt() ->> 'email', ''));
+  invite_row record;
+  new_conversation_id uuid;
+begin
+  if current_user_id is null or current_email = '' then
+    raise exception 'Sign in with the invited Google account first.' using errcode = '28000';
+  end if;
+  if invite_token !~ '^[a-fA-F0-9]{64}$' then
+    raise exception 'This invitation link is invalid or expired.' using errcode = '22023';
+  end if;
+
+  select i.id, i.email, i.invited_by, i.status, i.expires_at, i.accepted_by, i.conversation_id
+    into invite_row
+  from public.chat_invites i
+  where i.token_hash = encode(extensions.digest(lower(invite_token), 'sha256'), 'hex')
+  for update;
+
+  if invite_row.id is null or lower(invite_row.email) <> current_email then
+    raise exception 'This invitation is invalid or was sent to a different email address.' using errcode = '22023';
+  end if;
+
+  if invite_row.status = 'accepted' then
+    if invite_row.accepted_by = current_user_id and invite_row.conversation_id is not null then
+      return invite_row.conversation_id;
+    end if;
+    raise exception 'This invitation has already been accepted.' using errcode = '22023';
+  end if;
+  if invite_row.expires_at <= now() then
+    raise exception 'This invitation has expired.' using errcode = '22023';
+  end if;
+
+  new_conversation_id := public.open_direct_conversation(invite_row.invited_by);
+  update public.chat_invites
+  set status = 'accepted',
+      accepted_at = now(),
+      accepted_by = current_user_id,
+      conversation_id = new_conversation_id
+  where id = invite_row.id;
+
+  return new_conversation_id;
+end;
+$$;
+
 create or replace function public.get_my_conversations()
 returns table (
   id uuid,
@@ -421,6 +527,7 @@ alter table public.messages enable row level security;
 alter table public.workspaces enable row level security;
 alter table public.workspace_members enable row level security;
 alter table public.workspace_invites enable row level security;
+alter table public.chat_invites enable row level security;
 
 drop policy if exists "Users read own profile" on public.profiles;
 create policy "Users read own profile" on public.profiles
@@ -453,16 +560,30 @@ create policy "Members and invitees read workspace invites" on public.workspace_
   );
 
 revoke all on public.profiles, public.conversations, public.conversation_members, public.messages,
-  public.workspaces, public.workspace_members, public.workspace_invites from anon, authenticated;
+  public.workspaces, public.workspace_members, public.workspace_invites, public.chat_invites from anon, authenticated;
 grant select on public.profiles, public.conversations, public.conversation_members,
   public.workspaces, public.workspace_members, public.workspace_invites to authenticated;
 grant select, insert on public.messages to authenticated;
--- Workspace creation uses SECURITY DEFINER functions to insert conversation and
--- membership rows, but the function owner still needs table privileges.
-grant insert on public.conversations, public.conversation_members, public.workspaces, public.workspace_members to postgres;
+-- Workspace creation uses SECURITY DEFINER. Ensure its actual owner can write
+-- the rows, even when the schema was applied by a role other than postgres.
+do $$
+declare
+  function_owner text;
+begin
+  select pg_get_userbyid(proowner) into function_owner
+  from pg_proc
+  where oid = 'public.create_workspace(text)'::regprocedure;
+  execute format(
+    'grant insert on public.conversations, public.conversation_members, public.workspaces, public.workspace_members to %I',
+    function_owner
+  );
+end;
+$$;
 
 revoke all on function public.search_users(text) from public, anon;
 revoke all on function public.open_direct_conversation(uuid) from public, anon;
+revoke all on function public.create_chat_invite(text) from public, anon;
+revoke all on function public.accept_chat_invite(text) from public, anon;
 revoke all on function public.get_my_conversations() from public, anon;
 revoke all on function public.is_conversation_member(uuid) from public, anon;
 revoke all on function public.is_workspace_member(uuid) from public, anon;
@@ -474,6 +595,8 @@ revoke all on function public.accept_workspace_invite(uuid) from public, anon;
 revoke all on function public.get_workspace_members(uuid) from public, anon;
 grant execute on function public.search_users(text) to authenticated;
 grant execute on function public.open_direct_conversation(uuid) to authenticated;
+grant execute on function public.create_chat_invite(text) to authenticated;
+grant execute on function public.accept_chat_invite(text) to authenticated;
 grant execute on function public.get_my_conversations() to authenticated;
 grant execute on function public.is_conversation_member(uuid) to authenticated;
 grant execute on function public.is_workspace_member(uuid) to authenticated;
@@ -494,3 +617,5 @@ begin
   end if;
 end;
 $$;
+
+notify pgrst, 'reload schema';

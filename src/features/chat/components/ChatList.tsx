@@ -30,9 +30,9 @@ export function ChatList({ conversations, onOpenConversation }: ChatListProps) {
 
 const styles = StyleSheet.create({
   sectionHeading: { paddingHorizontal: 26, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
-  sectionTitle: { color: colors.textSection, fontSize: 17, fontWeight: '700', letterSpacing: -0.3 },
+  sectionTitle: { color: colors.white, fontSize: 17, fontWeight: '700', letterSpacing: -0.3 },
   list: { paddingHorizontal: 22 },
   emptyState: { alignItems: 'center', paddingVertical: 36 },
-  emptyTitle: { color: colors.textTitle, fontSize: 14, fontWeight: '700', marginBottom: 6 },
-  emptyCopy: { color: colors.textCopy, fontSize: 11, textAlign: 'center', lineHeight: 17, maxWidth: 270 },
+  emptyTitle: { color: colors.white, fontSize: 14, fontWeight: '700', marginBottom: 6 },
+  emptyCopy: { color: colors.textOnBrand, fontSize: 11, textAlign: 'center', lineHeight: 17, maxWidth: 270 },
 });

@@ -22,6 +22,13 @@ type MessageRow = {
   created_at: string;
 };
 
+function throwWorkspaceRpcError(error: { code?: string; message: string }): never {
+  if (error.code === 'PGRST202') {
+    throw new Error('Workspace database setup is missing or out of date. Run the complete supabase/schema.sql file in your Supabase SQL Editor, then try again.');
+  }
+  throw error;
+}
+
 function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?';
 }
@@ -38,6 +45,9 @@ function formatTime(value: string | null) {
 
 export async function listConversations(): Promise<Conversation[]> {
   const { data, error } = await requireSupabase().rpc('get_my_conversations');
+  if (error?.code === 'PGRST202') {
+    throw new Error('Chat database setup is missing or out of date. Run the complete supabase/schema.sql file in your Supabase SQL Editor, then try again.');
+  }
   if (error) throw error;
   return ((data ?? []) as ConversationRow[]).map((row) => {
     const name = row.is_group ? row.title : row.peer_name || row.title || 'Conversation';
@@ -57,7 +67,7 @@ export async function listConversations(): Promise<Conversation[]> {
 
 export async function listWorkspaces(): Promise<Workspace[]> {
   const { data, error } = await requireSupabase().rpc('get_my_workspaces');
-  if (error) throw error;
+  if (error) throwWorkspaceRpcError(error);
   return (data ?? []).map((row: { id: string; name: string; conversation_id: string; member_count: number; created_at: string }) => ({
     id: row.id,
     name: row.name,
@@ -69,9 +79,11 @@ export async function listWorkspaces(): Promise<Workspace[]> {
 
 export async function createWorkspace(name: string): Promise<Workspace> {
   const { data, error } = await requireSupabase().rpc('create_workspace', { workspace_name: name.trim() });
-  if (error) throw error;
-  const row = data?.[0] as { workspace_id: string; conversation_id: string } | undefined;
-  if (!row) throw new Error('Could not create the workspace.');
+  if (error) throwWorkspaceRpcError(error);
+  const row = (Array.isArray(data) ? data[0] : data) as { workspace_id?: string; conversation_id?: string } | null;
+  if (!row?.workspace_id || !row.conversation_id) {
+    throw new Error('The database did not return the new workspace. Apply the latest supabase/schema.sql in your Supabase SQL Editor, then try again.');
+  }
   return { id: row.workspace_id, name: name.trim(), conversationId: row.conversation_id, memberCount: 1, createdAt: new Date().toISOString() };
 }
 
@@ -95,6 +107,37 @@ export async function acceptWorkspaceInvite(inviteId: string) {
   return { workspaceId: row.workspace_id, conversationId: row.conversation_id };
 }
 
+async function throwInviteFunctionError(error: unknown): Promise<never> {
+  const functionError = error as { context?: unknown; message?: unknown };
+  const context = functionError?.context as {
+    status?: unknown;
+    clone?: () => { text?: () => Promise<string> };
+  } | undefined;
+  const status = typeof context?.status === 'number' ? context.status : undefined;
+  let detail = '';
+
+  try {
+    const body = await context?.clone?.().text?.();
+    if (body) {
+      try {
+        const parsed = JSON.parse(body) as { error?: unknown; message?: unknown };
+        detail = typeof parsed.error === 'string' ? parsed.error : typeof parsed.message === 'string' ? parsed.message : body;
+      } catch {
+        detail = body;
+      }
+    }
+  } catch {
+    // Keep the status-based guidance below when the response body is unavailable.
+  }
+
+  if (status === 404) {
+    throw new Error('The invite service is not deployed to Supabase yet. Deploy the invite-person Edge Function, then try again.');
+  }
+  if (detail) throw new Error(detail);
+  if (status) throw new Error(`The invite service returned HTTP ${status}. Check the Supabase Edge Function logs and Resend settings.`);
+  throw new Error(typeof functionError?.message === 'string' ? functionError.message : 'Could not reach the invite service. Check your connection and try again.');
+}
+
 export async function listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
   const { data, error } = await requireSupabase().rpc('get_workspace_members', { target_workspace: workspaceId });
   if (error) throw error;
@@ -112,8 +155,23 @@ export async function sendWorkspaceInvite(workspaceId: string, email: string) {
   const { data, error } = await requireSupabase().functions.invoke('invite-workspace-member', {
     body: { workspaceId, email: email.trim() },
   });
-  if (error) throw error;
+  if (error) await throwInviteFunctionError(error);
   return data as { inviteId: string };
+}
+
+export async function invitePersonByEmail(email: string) {
+  const { data, error } = await requireSupabase().functions.invoke('invite-person', {
+    body: { email: email.trim().toLowerCase() },
+  });
+  if (error) await throwInviteFunctionError(error);
+  return data as { sent: true };
+}
+
+export async function acceptDirectChatInvite(token: string): Promise<string> {
+  const { data, error } = await requireSupabase().rpc('accept_chat_invite', { invite_token: token });
+  if (error) throw error;
+  if (typeof data !== 'string') throw new Error('Could not accept this chat invitation.');
+  return data;
 }
 
 export async function searchUsers(searchTerm: string): Promise<ChatUser[]> {

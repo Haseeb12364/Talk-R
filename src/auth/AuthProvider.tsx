@@ -10,7 +10,7 @@ type AuthContextValue = {
   session: Session | null;
   user: User | null;
   loading: boolean;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: (returnTo?: string) => Promise<void>;
   signOut: () => Promise<void>;
 };
 
@@ -70,10 +70,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback(async (returnTo?: string) => {
     const client = requireSupabase();
 
-    const redirectTo = makeRedirectUri({ scheme: 'talkr', path: 'auth/callback' });
+    const inviteToken = returnTo?.match(/^\/invite\/([a-f0-9]{64})$/i)?.[1];
+    const redirectTo = makeRedirectUri({
+      scheme: 'talkr',
+      path: 'auth/callback',
+      queryParams: inviteToken ? { next: `/invite/${inviteToken}` } : undefined,
+    });
     const { data, error } = await client.auth.signInWithOAuth({
       provider: 'google',
       options: {

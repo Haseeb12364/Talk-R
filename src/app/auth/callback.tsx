@@ -9,6 +9,7 @@ type CallbackParams = {
   error?: string | string[];
   error_code?: string | string[];
   error_description?: string | string[];
+  next?: string | string[];
 };
 
 function firstParam(value?: string | string[]) {
@@ -16,13 +17,14 @@ function firstParam(value?: string | string[]) {
 }
 
 export default function AuthCallbackRoute() {
-  const { code, error, error_code, error_description } = useLocalSearchParams<CallbackParams>();
+  const { code, error, error_code, error_description, next } = useLocalSearchParams<CallbackParams>();
   const [exchangeFailed, setExchangeFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
     const providerError = firstParam(error);
     const authorizationCode = firstParam(code);
+    const returnToken = firstParam(next)?.match(/^\/invite\/([a-f0-9]{64})$/i)?.[1];
 
     if (providerError || !authorizationCode) {
       if (providerError) {
@@ -36,7 +38,11 @@ export default function AuthCallbackRoute() {
 
     exchangeOAuthCode(authorizationCode)
       .then(() => {
-        if (active) router.replace('/');
+        if (active && returnToken) {
+          router.replace({ pathname: '/invite/[token]', params: { token: returnToken } });
+        } else if (active) {
+          router.replace('/');
+        }
       })
       .catch((cause: unknown) => {
         const authError = cause instanceof Error ? cause as Error & { code?: string; status?: number } : null;
@@ -50,7 +56,7 @@ export default function AuthCallbackRoute() {
       });
 
     return () => { active = false; };
-  }, [code, error, error_code, error_description]);
+  }, [code, error, error_code, error_description, next]);
 
   const failed = Boolean(firstParam(error) || !firstParam(code) || exchangeFailed);
   const providerError = firstParam(error);

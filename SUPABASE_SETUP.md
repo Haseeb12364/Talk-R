@@ -4,11 +4,11 @@ The app now uses Supabase Auth and Postgres Realtime. Each person must sign in a
 
 ## 1. Create the database schema
 
-Create a Supabase project, open **SQL Editor**, paste all of `supabase/schema.sql`, and run it. The schema creates profiles from Google sign-ins, direct conversations, messages, access policies, and the realtime publication.
+Create a Supabase project, open **SQL Editor**, paste all of `supabase/schema.sql`, and run it. Re-run the complete file after app database changes. The schema creates profiles from Google sign-ins, direct conversations, expiring chat invitations, messages, access policies, and the realtime publication.
 
 ## 2. Configure email invitations
 
-Workspace invitations are sent by the Supabase Edge Function in `supabase/functions/invite-workspace-member`. Create a [Resend](https://resend.com/) account, verify a sending domain, and create an API key. In the Supabase Dashboard, open **Edge Functions → Secrets** and add:
+Email invitations use two separate Supabase Edge Functions: `invite-person` sends a direct-chat invitation from the plus button on Chats, while `invite-workspace-member` invites someone into a specific workspace from People. The chat invitation link opens Talk R; the recipient must sign in with the invited Google email and accept it to create the direct conversation. Chat invitations expire after seven days. Create a [Resend](https://resend.com/) account, verify a sending domain, and create an API key. In the Supabase Dashboard, open **Edge Functions → Secrets** and add:
 
 ```text
 RESEND_API_KEY=<your Resend API key>
@@ -20,12 +20,15 @@ Deploy the function from the project folder:
 ```bash
 npx supabase login
 npx supabase link --project-ref <your-project-ref>
+npx supabase functions deploy invite-person
 npx supabase functions deploy invite-workspace-member
 ```
 
-The invite email tells the recipient to sign in to Talk R with the invited Google account and accept under **People → Invitations**. The person appears in the workspace member list after accepting. Invitations expire after seven days.
+Workspace invite emails tell the recipient to sign in to Talk R with the invited Google account and accept under **People → Invitations**. The person appears in that workspace member list after accepting. Workspace invitations expire after seven days.
 
 The schema uses `SECURITY DEFINER` database functions for workspace operations. If workspace creation fails with a database permission error, re-run the current `supabase/schema.sql` in the Supabase SQL Editor so the function/table grants are applied.
+
+If the app reports `PGRST202` or says `public.get_my_workspaces()` was not found, the connected Supabase database has not received the workspace functions from this schema. Run the complete `supabase/schema.sql` in **Supabase Dashboard → SQL Editor**, wait briefly for the schema cache to refresh, then leave and reopen the People tab. The script sends a PostgREST schema reload notification at the end.
 
 ## 3. Configure Google sign-in
 
@@ -55,4 +58,4 @@ Google OAuth and secure session storage require a development or release build, 
 
 ## How people use Talk R
 
-Each person signs in with Google. In **People**, create a workspace and send an invitation to an email address. The recipient must sign in with that same Google account, then accept the invitation. Open the workspace to chat with all its members. To start a direct chat, search for a person by name or email and tap the result. Messages are saved in Supabase and delivered to signed-in members through Realtime.
+Use the plus button on **Chats** to email a general Talk R invitation. That invite is separate from workspaces; once the recipient signs in with Google, search for them in **People** and start a direct chat. To add someone to a workspace, use that workspace's **Invite by email** button in **People**; the recipient must accept under **Invitations**. Messages are saved in Supabase and delivered to signed-in members through Realtime.
